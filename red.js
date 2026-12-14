@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const LIB = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
-  const PREFIJO = 'trono-roto-v4-';
+  const PREFIJO = 'trono-roto-v5-';
   const LETRAS = 'BCDFGHJKLMNPQRSTVWXZ';
   let carga = null;
 
@@ -22,6 +22,16 @@
 
   const error = (texto, tipo) => Object.assign(new Error(texto), { tipo });
 
+  /* Una pestaña que muere de golpe no avisa: cada lado manda un pulso y, si deja de oír al otro, corta. */
+  function vigilar(conn) {
+    let visto = Date.now();
+    conn.on('data', () => { visto = Date.now(); });
+    const reloj = setInterval(() => {
+      if (Date.now() - visto > 12000) { clearInterval(reloj); conn.close(); } else if (conn.open) conn.send({ t: 'pulso' });
+    }, 3000);
+    conn.on('close', () => clearInterval(reloj));
+  }
+
   /* Llama a alConectar(conn) por cada invitado y a alPerder() si otro se ha quedado el código.
      Con codigoFijo reclama esa sala en vez de abrir una nueva. Devuelve { codigo, cerrar }. */
   async function crearSala(alConectar, alPerder, codigoFijo) {
@@ -34,7 +44,7 @@
         peer.once('error', e => ok(e.type));
       });
       if (r === 'bien') {
-        peer.on('connection', alConectar);
+        peer.on('connection', conn => { alConectar(conn); conn.on('open', () => vigilar(conn)); });
         /* Si cae el servidor de encuentro, la partida sigue; se reintenta para admitir gente. */
         let cerrada = false;
         peer.on('disconnected', () => setTimeout(() => { if (!cerrada && !peer.destroyed && peer.disconnected) peer.reconnect(); }, 2000));
@@ -63,6 +73,7 @@
         conn.on('open', () => {
           abierta = true;
           clearTimeout(reloj);
+          vigilar(conn);
           ok({
             enviar: m => { if (conn.open) conn.send(m); },
             cerrar: () => { abierta = false; setTimeout(() => peer.destroy(), 200); }
