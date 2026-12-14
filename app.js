@@ -208,7 +208,7 @@
     <li>El turno pasa al siguiente. En grupo también puedes pasar sin atacar, pero te defiendes igual.</li></ol>
     <p>Puedes jugar una carta, varias del mismo valor, o una carta con todos los ases que quieras. Los ases son <b>mascotas</b>: suman 1 y añaden su tipo.</p>
     <ul class="tipos">${EFECTOS.map((t, i) => `<li style="color:${D.COLOR[i]}">${D.emblema(i)}<span><b>${M.TIPOS[i]}</b>: ${t}</span></li>`).join('')}</ul>
-    <p>Cada guardián anula el poder de su tipo, pero no el daño. Con un <b>golpe exacto</b> robas 2 cartas. Dos veces por partida, el grupo puede <b>tomar aliento</b> y cambiar una mano entera.</p>
+    <p>Cada guardián anula el poder de su tipo, pero no el daño. Si lo dejas justo a 0 de vida, el <b>golpe exacto</b> lo añade a tu mano como carta de su tipo: al atacar suma su ataque y al defender cubre su vida. Dos veces por partida, el grupo puede <b>tomar aliento</b> y cambiar una mano entera.</p>
     <table><tr><th>Guardianes</th><th>Vida</th><th>Ataque</th></tr><tr><td>1 a 4</td><td>20</td><td>10</td></tr><tr><td>5 a 8</td><td>30</td><td>15</td></tr><tr><td>9 a 12</td><td>40</td><td>20</td></tr></table></details>`;
 
   function inicio() {
@@ -250,6 +250,8 @@
 
   function cartaHTML(id, activa) {
     const c = M.carta(id), t = M.TIPOS[c.tipo];
+    if (c.jefe >= 0) return `<button class="carta jefe" style="--c:${D.COLOR[c.tipo]}" data-a="carta" data-id="${id}" aria-pressed="${S.sel.has(id)}" title="${M.NOMBRES[c.jefe]}: ataca con ${c.valor}, defiende ${c.aguante}" aria-label="${M.NOMBRES[c.jefe]}, ${t}: ataca con ${c.valor}, defiende ${c.aguante}" ${activa ? '' : 'disabled'}>
+      <span class="valor">${c.valor}</span><span class="aguante">♥${c.aguante}</span>${D.guardian(c.jefe)}<span class="tipo">${t}</span></button>`;
     return `<button class="carta" style="--c:${D.COLOR[c.tipo]}" data-a="carta" data-id="${id}" aria-pressed="${S.sel.has(id)}" aria-label="${c.valor === 1 ? 'As' : c.valor} de ${t}" ${activa ? '' : 'disabled'}>
       <span class="valor">${c.valor}</span>${c.valor === 1 ? D.mascota(c.tipo) : D.emblema(c.tipo)}<span class="tipo">${t}</span></button>`;
   }
@@ -264,13 +266,13 @@
     const sel = [...S.sel], r = M.calcular(sel, jefe.tipo), vale = M.jugadaValida(sel);
     const aliento = `<button data-a="aliento" ${v.alientos ? '' : 'disabled'} title="Descarta tu mano y roba otra">Tomar aliento (${v.alientos})</button>`;
     if (v.fase === 'defensa')
-      return [`Te ataca con <b>${v.ataque}</b>: llevas ${r.total}.`, `<button class="pri" data-a="defender" ${r.total >= v.ataque ? '' : 'disabled'}>Defenderme</button>${aliento}`];
+      return [`Te ataca con <b>${v.ataque}</b>: llevas ${M.aguante(sel)}.`, `<button class="pri" data-a="defender" ${M.aguante(sel) >= v.ataque ? '' : 'disabled'}>Defenderme</button>${aliento}`];
     const ex = [`<b>${r.dano} de daño</b>`];
     if (r.tipos.has(3)) ex.push(`su ataque baja a ${Math.max(0, v.ataque - r.total)}`);
     if (r.tipos.has(2)) ex.push(`roba hasta ${r.total}`);
     if (r.tipos.has(1)) ex.push(`vuelven hasta ${r.total}`);
     if (r.anulado) ex.push(`${M.TIPOS[jefe.tipo]} anulado`);
-    if (r.dano === v.vida) ex.push('¡golpe exacto!');
+    if (r.dano === v.vida) ex.push('¡golpe exacto, te lo quedas!');
     return [
       !sel.length ? 'Te toca: elige cartas para atacar.' : vale ? ex.join(' · ') : 'Esas cartas no combinan: mismo valor, o una carta con ases.',
       `<button class="pri" data-a="atacar" ${vale ? '' : 'disabled'}>Atacar</button>${v.puedePasar ? '<button data-a="pasar">Pasar</button>' : ''}${aliento}`

@@ -12,8 +12,20 @@
   const MANO = [0, 8, 7, 6, 6]; /* cartas máximas según el número de jugadores */
   const ALIENTOS = 2;
 
-  const carta = id => ({ id, tipo: Math.floor(id / 10), valor: id % 10 + 1 });
+  /* 0-39: cartas normales. 40-87: guardianes ganados, 40 + número * 4 + tipo.
+     valor es lo que suma al atacar y aguante lo que cubre al defender. */
+  function carta(id) {
+    if (id < 40) return { id, tipo: Math.floor(id / 10), valor: id % 10 + 1, aguante: id % 10 + 1, jefe: -1 };
+    const jefe = (id - 40) >> 2, grupo = jefe >> 2;
+    return { id, tipo: (id - 40) & 3, valor: ATAQUE[grupo], aguante: VIDA[grupo], jefe };
+  }
+  const cartaDeJefe = jefe => 40 + jefe.n * 4 + jefe.tipo;
   const suma = ids => ids.reduce((s, id) => s + carta(id).valor, 0);
+  const aguante = ids => ids.reduce((s, id) => s + carta(id).aguante, 0);
+  function nombreCarta(id) {
+    const c = carta(id);
+    return c.jefe < 0 ? `${c.valor} de ${TIPOS[c.tipo]}` : `${NOMBRES[c.jefe].split(',')[0]} (${c.valor} de ${TIPOS[c.tipo]})`;
+  }
 
   function barajar(a) {
     for (let i = a.length - 1; i > 0; i--) {
@@ -107,15 +119,15 @@
   }
 
   function revisarDefensa(g) {
-    const j = g.jugadores[g.turno], s = suma(j.mano);
-    if (s < g.ataque) perder(g, `${j.nombre} no puede defenderse: el ataque es ${g.ataque} y su mano suma ${s}.`);
+    const j = g.jugadores[g.turno], s = aguante(j.mano);
+    if (s < g.ataque) perder(g, `${j.nombre} no puede defenderse: el ataque es ${g.ataque} y su mano cubre ${s}.`);
   }
 
   function atacar(g, j, ids) {
     const jefe = g.jefes[g.actual], r = calcular(ids, jefe.tipo);
     const ases = ids.filter(id => carta(id).valor === 1).length;
     g.pases = 0;
-    anotar(g, `${j.nombre} ataca con ${ids.map(id => carta(id).valor + ' de ' + TIPOS[carta(id).tipo]).join(' + ')}.`);
+    anotar(g, `${j.nombre} ataca con ${ids.map(nombreCarta).join(' + ')}.`);
     if (r.anulado) anotar(g, `${jefe.nombre} anula el poder de ${TIPOS[jefe.tipo]}.`);
     if (r.tipos.has(RESPIRO)) { /* antes de descartar: no recupera lo recién jugado */
       const v = barajar(g.descarte).splice(0, r.total);
@@ -138,7 +150,8 @@
     anotar(g, `¡${jefe.nombre} ha caído!`, 'bueno');
     if (g.vida === 0) {
       j.exactos++;
-      anotar(g, `Golpe exacto: ${j.nombre} roba ${robar(g, j, 2)} cartas de premio.`, 'bueno');
+      j.mano.push(cartaDeJefe(jefe)); /* siempre, aunque la mano esté llena */
+      anotar(g, `Golpe exacto: ${jefe.nombre} se une a la mano de ${j.nombre}.`, 'bueno');
     }
     if (++g.actual === g.jefes.length) {
       g.vida = 0; g.fase = 'fin'; g.resultado = 'victoria'; g.motivo = 'Los doce guardianes han caído.';
@@ -178,9 +191,9 @@
       return null;
     }
     if (a.tipo === 'defender' && g.fase === 'defensa') {
-      if (suma(ids) < g.ataque) return `Necesitas sumar ${g.ataque}.`;
+      if (aguante(ids) < g.ataque) return `Necesitas sumar ${g.ataque}.`;
       quitar(g, j, ids);
-      anotar(g, `${j.nombre} se defiende descartando ${suma(ids)}.`);
+      anotar(g, `${j.nombre} se defiende descartando ${aguante(ids)}.`);
       siguiente(g);
       return null;
     }
@@ -214,6 +227,6 @@
     };
   }
 
-  const api = { TIPOS, NOMBRES, ALIENTOS, carta, suma, jugadaValida, calcular, crear, accion, expulsar, vista };
+  const api = { TIPOS, NOMBRES, ALIENTOS, carta, cartaDeJefe, nombreCarta, suma, aguante, jugadaValida, calcular, crear, accion, expulsar, vista };
   if (typeof module !== 'undefined') module.exports = api; else raiz.Motor = api;
 })(this);

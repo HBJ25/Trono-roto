@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const LIB = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
-  const PREFIJO = 'trono-roto-v1-';
+  const PREFIJO = 'trono-roto-v2-';
   const LETRAS = 'BCDFGHJKLMNPQRSTVWXZ';
   let carga = null;
 
