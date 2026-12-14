@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trono Roto</title>
+<meta name="description" content="Juego de cartas cooperativo para 1 a 4 jugadores contra doce guardianes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;700&family=Grenze+Gotisch:wght@700&display=swap">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main id="app"></main>
+<aside id="chat" hidden>
+  <button id="chat-abrir" aria-expanded="false" aria-controls="chat-cuerpo">Chat <span id="chat-nuevos"></span></button>
+  <div id="chat-cuerpo" hidden>
+    <ol id="chat-lista" aria-live="polite"></ol>
+    <div id="chat-rapidos"></div>
+    <form id="chat-form"><input id="chat-texto" maxlength="160" autocomplete="off" aria-label="Mensaje" placeholder="Escribe al grupo"><button>Enviar</button></form>
+  </div>
+</aside>
+<div id="aviso" role="status"></div>
+<script src="motor.js"></script>
+<script src="dibujos.js"></script>
+<script src="red.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
