@@ -205,7 +205,8 @@
     if (i < 0) return;
     const [j] = g.jugadores.splice(i, 1);
     g.descarte.push(...j.mano);
-    if (g.fase === 'fin' || !g.jugadores.length) return;
+    if (!g.jugadores.length) return;
+    if (g.fase === 'fin') { g.turno %= g.jugadores.length; return; }
     anotar(g, j.nombre + ' abandona el grupo.', 'malo');
     g.pases = 0;
     if (i < g.turno) g.turno--;

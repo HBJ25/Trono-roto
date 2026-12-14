@@ -24,8 +24,9 @@
   ];
 
   /* ---------- Estado de pantalla ---------- */
-  const S = { pantalla: 'inicio', pintada: '', anfitrion: false, solo: false, codigo: '', yo: '', jugadores: [], vista: null, sel: new Set(), golpe: 0, ocupado: false };
+  const S = { pantalla: 'inicio', pintada: '', anfitrion: false, solo: false, codigo: '', yo: '', arbitro: '', cortada: false, jugadores: [], vista: null, sel: new Set(), golpe: 0, ocupado: false };
   let sala = null, enlace = null, H = null;
+  let copia = null, ronda = 0; /* última copia de la sala, y relevo en curso */
   const codigoURL = () => (location.hash.slice(1).toUpperCase().match(/^[A-Z]{4}$/) || [''])[0];
   const miFicha = () => ({ nombre: nombre.trim() || 'Viajero', avatar, victorias: stats.victorias });
 
@@ -35,6 +36,14 @@
     secreto = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
     sessionStorage.setItem('tronoroto.secreto', secreto);
   }
+  /* La copia de la sala solo lleva la huella: con ella nadie puede hacerse pasar por otro. */
+  async function huella(t) {
+    if (!crypto.subtle) return t;
+    const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+    return Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join('');
+  }
+  let miHuella = '';
+  const huellaLista = huella(secreto).then(h => { miHuella = h; });
 
   let relojAviso;
   function avisar(t) {
@@ -46,20 +55,22 @@
   }
 
   /* ---------- Anfitrión (árbitro de la partida) ---------- */
-  function nuevoJugador(f, conn, sec) {
+  function nuevoJugador(f, conn, marca) {
     return {
       id: 'j' + (++H.cuenta), nombre: String(f && f.nombre || '').trim().slice(0, 16) || 'Viajero',
-      avatar: D.limpiar(f && f.avatar), victorias: num(f && f.victorias), listo: false, conectado: true, conn, sec
+      avatar: D.limpiar(f && f.avatar), victorias: num(f && f.victorias), listo: false, conectado: true, conn, huella: marca, propio: !conn
     };
   }
   function mandar(j, m) {
-    if (!j.conn) recibir(structuredClone(m));
-    else if (j.conn.open) j.conn.send(m);
+    if (j.propio) recibir(structuredClone(m));
+    else if (j.conn && j.conn.open) j.conn.send(m);
   }
   const difundir = m => H.jug.forEach(j => mandar(j, m));
   function publicar() {
     const jugadores = H.jug.map(j => ({ id: j.id, nombre: j.nombre, avatar: j.avatar, victorias: j.victorias, listo: j.listo, conectado: j.conectado }));
-    for (const j of H.jug) mandar(j, { t: 'estado', yo: j.id, jugadores, vista: H.g ? M.vista(H.g, j.id) : null });
+    const arbitro = (H.jug.find(j => j.propio) || {}).id || '';
+    const copia = S.solo ? null : { arbitro, cuenta: H.cuenta, g: H.g, jug: jugadores.map((j, i) => ({ ...j, huella: H.jug[i].huella })) };
+    for (const j of H.jug) mandar(j, { t: 'estado', yo: j.id, arbitro, jugadores, vista: H.g ? M.vista(H.g, j.id) : null, copia });
   }
   function atender(j, m) {
     if (!m || typeof m !== 'object') return;
@@ -85,18 +96,23 @@
   function llega(conn) {
     let j = null;
     const rechazar = texto => { conn.send({ t: 'rechazo', texto }); setTimeout(() => conn.close(), 500); };
-    conn.on('data', m => {
+    conn.on('data', async m => {
       if (!H) return;
       if (j) { if (j.conn === conn) atender(j, m); return; }
       if (!m || m.t !== 'hola' || typeof m.sec !== 'string') return;
-      const antes = H.jug.find(x => x.conn && x.sec === m.sec);
+      const marca = await huella(m.sec);
+      if (!H || j) return;
+      const antes = H.jug.find(x => !x.propio && x.huella === marca);
       if (antes) {
         const vieja = antes.conn;
         j = antes; j.conn = conn; j.conectado = true;
-        vieja.close();
+        if (vieja) {
+          if (vieja.open) vieja.send({ t: 'rechazo', texto: 'Has abierto la partida en otra pestaña.' });
+          setTimeout(() => vieja.close(), 200);
+        }
       } else if (H.g) return rechazar('La partida ya ha empezado.');
       else if (H.jug.length >= MAX) return rechazar('La sala está llena.');
-      else H.jug.push(j = nuevoJugador(m.ficha, conn, m.sec));
+      else H.jug.push(j = nuevoJugador(m.ficha, conn, marca));
       publicar();
     });
     conn.on('close', () => {
@@ -117,7 +133,8 @@
     if (m.t === 'chat') return nuevoChat(m);
     if (m.t !== 'estado') return;
     const antes = S.vista, v = m.vista;
-    S.yo = m.yo; S.jugadores = m.jugadores; S.vista = v;
+    copia = m.copia || null;
+    S.yo = m.yo; S.arbitro = m.arbitro; S.cortada = false; S.jugadores = m.jugadores; S.vista = v;
     S.pantalla = v ? 'juego' : 'sala';
     if (v) {
       if (!antes || antes.partida !== v.partida) { S.sel.clear(); S.golpe = 0; }
@@ -126,7 +143,11 @@
     }
     pintar();
   }
-  const pedir = m => { if (S.anfitrion) atender(H.jug[0], m); else if (enlace) enlace.enviar(m); };
+  const pedir = m => {
+    if (S.cortada) avisar('Espera un momento: se está recuperando la sala.');
+    else if (S.anfitrion) atender(H.jug.find(j => j.propio), m);
+    else if (enlace) enlace.enviar(m);
+  };
 
   function apuntar(v) {
     if (S.apuntada === v.partida || !v.mios) return;
@@ -163,10 +184,11 @@
     H = { cuenta: 0, jug: [], g: null };
     S.anfitrion = true;
     S.solo = solo;
-    H.jug.push(nuevoJugador(miFicha(), null, secreto));
+    H.jug.push(nuevoJugador(miFicha(), null, miHuella));
   }
   const crearSala = () => intentar(async () => {
-    sala = await Red.crearSala(llega);
+    await huellaLista;
+    sala = await Red.crearSala(llega, perderSala);
     montar(false);
     S.codigo = sala.codigo;
     history.replaceState(null, '', '#' + S.codigo);
@@ -176,20 +198,77 @@
     if (!/^[A-Z]{4}$/.test(codigo)) throw new Error('El código tiene cuatro letras.');
     S.anfitrion = S.solo = false;
     S.codigo = codigo;
-    enlace = await Red.unirse(codigo, recibir, () => {
-      salir(true);
-      history.replaceState(null, '', '#' + codigo);
-      pintar();
-      avisar('Se ha cortado la conexión con la sala. Puedes intentar volver a entrar.');
-    });
+    await entrar(codigo);
     history.replaceState(null, '', '#' + codigo);
-    enlace.enviar({ t: 'hola', sec: secreto, ficha: miFicha() });
   });
+  async function entrar(codigo) {
+    const e = await Red.unirse(codigo, recibir, relevar);
+    enlace = e;
+    e.enviar({ t: 'hola', sec: secreto, ficha: miFicha() });
+  }
+
+  /* ---------- Relevo: la sala sigue aunque se vaya quien la lleva ----------
+     Solo un navegador puede tener el código de la sala, así que no puede haber dos árbitros.
+     El primero de la lista intenta quedárselo; los demás entran y, si nadie lo coge, prueban por orden. */
+  async function relevar() {
+    const c = copia, codigo = S.codigo, yo = S.yo, esta = ++ronda, inicio = Date.now();
+    enlace = null;
+    if (!c) return cortar(codigo);
+    S.cortada = true;
+    pintar();
+    const orden = c.jug.filter(j => j.conectado && j.id !== c.arbitro).findIndex(j => j.id === yo);
+    const turno = (orden < 0 ? 3 : orden) * 8000;
+    while (Date.now() - inicio < 120000) {
+      if (Date.now() - inicio >= turno) {
+        const s = await Red.crearSala(llega, perderSala, codigo).catch(() => null);
+        if (esta !== ronda) { if (s) s.cerrar(); return; }
+        if (s) return heredar(s, c, yo);
+      }
+      try {
+        const e = await Red.unirse(codigo, recibir, relevar, 8000);
+        if (esta !== ronda) return e.cerrar();
+        enlace = e;
+        return e.enviar({ t: 'hola', sec: secreto, ficha: miFicha() });
+      } catch { /* todavía no hay nadie al otro lado */ }
+      await new Promise(ok => setTimeout(ok, 700));
+      if (esta !== ronda) return;
+    }
+    cortar(codigo);
+  }
+  function cortar(codigo) {
+    salir(true);
+    history.replaceState(null, '', '#' + codigo);
+    pintar();
+    avisar('Se ha cortado la conexión con la sala. Puedes intentar volver a entrar.');
+  }
+  function heredar(s, c, yo) {
+    sala = s;
+    S.anfitrion = true;
+    const jug = c.jug.filter(j => c.g || j.id !== c.arbitro);
+    H = { cuenta: c.cuenta, g: c.g, jug: jug.map(j => ({ ...j, avatar: D.limpiar(j.avatar), propio: j.id === yo, conectado: j.id === yo, conn: null })) };
+    publicar();
+    avisar('Ahora la sala la llevas tú. La partida sigue donde estaba.');
+    /* En la sala de espera, quien no vuelva en un rato pierde el sitio. */
+    const mia = H;
+    if (!c.g) setTimeout(() => { if (H === mia && !H.g) H.jug.filter(j => !j.conectado).forEach(echar); }, 25000);
+  }
+  /* Otro se quedó la sala mientras este navegador estaba sin conexión: vuelve como uno más. */
+  function perderSala() {
+    if (!H) return;
+    if (sala) sala.cerrar();
+    sala = H = null;
+    S.anfitrion = false;
+    relevar();
+  }
   function salir(callado) {
     if (enlace) { if (!callado) enlace.enviar({ t: 'adios' }); enlace.cerrar(); }
-    if (sala) sala.cerrar();
-    enlace = sala = H = null;
-    Object.assign(S, { pantalla: 'inicio', anfitrion: false, solo: false, codigo: '', vista: null, jugadores: [] });
+    if (sala) {
+      if (!callado && H) echar(H.jug.find(j => j.propio)); /* los demás reciben la copia sin mí */
+      sala.cerrar();
+    }
+    ronda++;
+    enlace = sala = H = copia = null;
+    Object.assign(S, { pantalla: 'inicio', cortada: false, arbitro: '', anfitrion: false, solo: false, codigo: '', vista: null, jugadores: [] });
     S.sel.clear();
     $('#chat-lista').textContent = $('#chat-nuevos').textContent = '';
     history.replaceState(null, '', location.pathname + location.search);
@@ -232,7 +311,8 @@
     return `<h2>Tu personaje</h2><div class="retrato">${D.personaje(avatar)}<button data-a="azar">Al azar</button></div>${Object.keys(D.PARTES).map(parte).join('')}${Object.keys(D.COLORES).map(color).join('')}`;
   }
 
-  const barra = medio => `<header class="barra">${LOGO}${medio}<button data-a="salir">Salir</button></header>`;
+  const barra = medio => `<header class="barra">${LOGO}${medio}<button data-a="salir">Salir</button></header>${S.cortada ? '<p class="corte" role="status">Se ha perdido la conexión. Recuperando la sala…</p>' : ''}`;
+  const quienLleva = () => esc((S.jugadores.find(j => j.id === S.arbitro) || {}).nombre || 'Quien lleva la sala');
 
   function vestibulo() {
     const yo = S.jugadores.find(j => j.id === S.yo) || {}, todos = S.jugadores.every(j => j.listo);
@@ -241,8 +321,8 @@
       if (!j) return '<li class="silla vacia"><span>Sitio libre</span></li>';
       return `<li class="silla ${j.listo ? 'listo' : ''}">${D.personaje(j.avatar)}<b>${esc(j.nombre)}${j.id === S.yo ? ' (tú)' : ''}</b><span>Victorias: ${num(j.victorias)}</span><em>${j.listo ? 'Listo' : 'Preparándose'}</em></li>`;
     }).join('');
-    const nota = !S.anfitrion ? 'Empieza quien ha creado la sala.'
-      : (todos ? 'Todo a punto.' : 'Podrás empezar cuando todos estén listos.') + ' No cierres esta pestaña: la partida vive en tu navegador.';
+    const nota = !S.anfitrion ? `${quienLleva()} dará comienzo a la partida.`
+      : (todos ? 'Todo a punto.' : 'Podrás empezar cuando todos estén listos.') + ' Si te vas, otro jugador se queda con la sala.';
     return barra('') + `<section class="vestibulo"><p>Código de la sala</p><strong class="codigo">${S.codigo}</strong><button data-a="copiar">Copiar enlace</button><ul class="sillas">${sillas}</ul>
       <div class="fila centro"><button class="${yo.listo ? '' : 'pri'}" data-a="listo">${yo.listo ? 'Aún no' : 'Estoy listo'}</button>${S.anfitrion ? `<button class="pri" data-a="empezar" ${todos ? '' : 'disabled'}>Empezar</button>` : ''}</div>
       <p class="nota">${nota}</p></section>${NORMAS}`;
@@ -297,7 +377,7 @@
     if (golpe) S.golpe = golpe.n;
     const camino = v.jefes.map((j, i) => `<li class="${i < v.actual ? 'caido' : i === v.actual ? 'ahora' : ''}" style="--c:${D.COLOR[j.tipo]}" title="${j.nombre}, inmune a ${M.TIPOS[j.tipo]}">${D.emblema(j.tipo)}</li>`).join('');
     const final = `<section class="final ${v.resultado}"><h2>${v.resultado === 'victoria' ? 'El trono es vuestro' : 'Habéis caído ante el trono'}</h2><p>${esc(v.motivo)} Guardianes derribados: ${v.actual} de 12.</p>
-      <div class="fila centro">${S.anfitrion ? `<button class="pri" data-a="otra">${S.solo ? 'Otra partida' : 'Volver a la sala'}</button>` : '<span>Quien creó la sala puede abrir otra partida.</span>'}<button data-a="salir">Ir al menú</button></div></section>`;
+      <div class="fila centro">${S.anfitrion ? `<button class="pri" data-a="otra">${S.solo ? 'Otra partida' : 'Volver a la sala'}</button>` : `<span>${quienLleva()} puede abrir otra partida.</span>`}<button data-a="salir">Ir al menú</button></div></section>`;
     return barra(`<ol class="camino" aria-label="Guardián ${n + 1} de 12">${camino}</ol>${S.solo ? '' : `<span class="sala-c">Sala ${S.codigo}</span>`}`) +
       `<div class="mesa"><ul class="grupo">${grupo}</ul>
       <section class="duelo ${golpe ? 'tocado' : ''}">${golpe ? `<span class="dano" aria-hidden="true">−${golpe.dano}</span>` : ''}${D.guardian(n, v.actual > 11 ? 'vencido' : '')}
@@ -340,8 +420,7 @@
     crear: crearSala,
     unir: b => unirse(b.dataset.c),
     salir: () => {
-      const aviso = S.anfitrion && !S.solo ? 'Si sales, la partida termina para todos. ¿Salir?' : '¿Abandonar la partida?';
-      if (S.pantalla !== 'juego' || S.vista.fase === 'fin' || confirm(aviso)) salir();
+      if (S.pantalla !== 'juego' || S.vista.fase === 'fin' || confirm('¿Abandonar la partida?')) salir();
     },
     azar: () => { avatar = D.azar(); cambiarEditor('[data-a="azar"]'); },
     parte: b => {
@@ -410,6 +489,5 @@
   }
 
   addEventListener('hashchange', () => { if (S.pantalla === 'inicio') pintar(); });
-  addEventListener('beforeunload', e => { if (H && !S.solo && H.jug.length > 1) e.preventDefault(); });
   pintar();
 })();
