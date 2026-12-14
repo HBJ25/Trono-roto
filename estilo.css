@@ -119,6 +119,7 @@ summary { cursor:pointer; font-weight:700; padding:6px 0; }
 .mano.mia { border-color:var(--hueso); }
 .guia { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; min-height:48px; }
 .guia p { font-size:1.15rem; }
+.morir, .morir:hover { background:#b83229; border-color:#b83229; color:#fff; }
 .cartas { display:flex; justify-content:center; flex-wrap:wrap; gap:10px; padding-top:22px; }
 .carta { width:108px; height:154px; padding:8px; position:relative; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; gap:6px; background:var(--hueso); color:var(--c); border:4px solid var(--plomo); border-radius:10px; box-shadow:0 0 0 2px var(--c); }
 .carta:hover:not(:disabled) { border-color:var(--plomo); transform:translateY(-5px); }

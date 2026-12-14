@@ -204,7 +204,7 @@
   const NORMAS = `<details class="panel normas"><summary>Normas</summary>
     <p>Sois un grupo contra doce guardianes. Ganáis o perdéis todos juntos.</p>
     <ol><li><b>Ataca</b> con cartas: su suma es el daño. Si el guardián cae, sigues atacando tú.</li>
-    <li><b>Defiéndete</b> si sigue en pie: descarta cartas que sumen al menos su ataque. Si alguien no llega, se acaba la partida.</li>
+    <li><b>Defiéndete</b> si sigue en pie: descarta cartas que sumen al menos su ataque. Si no llegas, toma aliento o dale a <b>Morir</b>: si muere uno, se acaba la partida para todos.</li>
     <li>El turno pasa al siguiente. En grupo también puedes pasar sin atacar, pero te defiendes igual.</li></ol>
     <p>Puedes jugar una carta, varias del mismo valor, o una carta con todos los ases que quieras. Los ases son <b>mascotas</b>: suman 1 y añaden su tipo.</p>
     <ul class="tipos">${EFECTOS.map((t, i) => `<li style="color:${D.COLOR[i]}">${D.emblema(i)}<span><b>${M.TIPOS[i]}</b>: ${t}</span></li>`).join('')}</ul>
@@ -265,6 +265,10 @@
     }
     const sel = [...S.sel], r = M.calcular(sel, jefe.tipo), vale = M.jugadaValida(sel);
     const aliento = `<button data-a="aliento" ${v.alientos ? '' : 'disabled'} title="Descarta tu mano y roba otra">Tomar aliento (${v.alientos})</button>`;
+    if (v.puedeMorir) {
+      const mal = v.fase === 'defensa' ? `Te ataca con <b>${v.ataque}</b> y tu mano solo cubre ${M.aguante(v.mano)}.` : 'No te quedan cartas.';
+      return [`${mal} ${v.alientos ? 'Toma aliento o muere.' : 'No tienes salida.'}`, `${v.alientos ? aliento : ''}<button class="morir" data-a="morir">Morir</button>`];
+    }
     if (v.fase === 'defensa')
       return [`Te ataca con <b>${v.ataque}</b>: llevas ${M.aguante(sel)}.`, `<button class="pri" data-a="defender" ${M.aguante(sel) >= v.ataque ? '' : 'disabled'}>Defenderme</button>${aliento}`];
     const ex = [`<b>${r.dano} de daño</b>`];
@@ -364,7 +368,7 @@
     },
     echar: b => { const j = H && H.jug.find(x => x.id === b.dataset.id); if (j) echar(j); },
     carta: b => { const id = Number(b.dataset.id); if (!S.sel.delete(id)) S.sel.add(id); pintar(); },
-    atacar: actuar('atacar'), defender: actuar('defender'), pasar: actuar('pasar'), aliento: actuar('aliento')
+    atacar: actuar('atacar'), defender: actuar('defender'), pasar: actuar('pasar'), aliento: actuar('aliento'), morir: actuar('morir')
   };
   $('#app').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) acciones[b.dataset.a](b); });
   $('#app').addEventListener('input', e => { if (e.target.id === 'nombre') { nombre = e.target.value; guardar('nombre', nombre); } });

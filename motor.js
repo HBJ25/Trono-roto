@@ -100,27 +100,21 @@
 
   const puedePasar = g => g.jugadores.length > 1 && g.pases < g.jugadores.length - 1;
 
-  function revisarAtaque(g) {
+  /* Nadie pierde solo: quien no tiene salida con su mano toma aliento o decide morir. */
+  function puedeMorir(g) {
     const j = g.jugadores[g.turno];
-    if (!j.mano.length && !g.alientos && (g.ataque > 0 || !puedePasar(g)))
-      perder(g, j.nombre + ' se ha quedado sin cartas.');
+    if (g.fase === 'defensa') return aguante(j.mano) < g.ataque;
+    return g.fase === 'ataque' && !j.mano.length && !puedePasar(g);
   }
 
   function siguiente(g) {
     g.turno = (g.turno + 1) % g.jugadores.length;
     g.fase = 'ataque';
-    revisarAtaque(g);
   }
 
   function irADefensa(g) {
     if (g.ataque <= 0) return siguiente(g);
     g.fase = 'defensa';
-    revisarDefensa(g);
-  }
-
-  function revisarDefensa(g) {
-    const j = g.jugadores[g.turno], s = aguante(j.mano);
-    if (s < g.ataque) perder(g, `${j.nombre} no puede defenderse: el ataque es ${g.ataque} y su mano cubre ${s}.`);
   }
 
   function atacar(g, j, ids) {
@@ -159,8 +153,7 @@
     }
     g.vida = g.jefes[g.actual].vida;
     g.ataque = g.jefes[g.actual].ataque;
-    anotar(g, g.jefes[g.actual].nombre + ' cierra el paso.', 'jefe');
-    revisarAtaque(g); /* quien derriba al guardián sigue atacando */
+    anotar(g, g.jefes[g.actual].nombre + ' cierra el paso.', 'jefe'); /* quien lo derriba sigue atacando */
   }
 
   /* Aplica una acción. Devuelve un texto de error, o null si ha ido bien. */
@@ -173,7 +166,13 @@
       g.alientos--;
       quitar(g, j, j.mano.slice());
       anotar(g, `${j.nombre} toma aliento y roba ${robar(g, j, g.maxMano)} cartas nuevas.`);
-      if (g.fase === 'defensa') revisarDefensa(g); else revisarAtaque(g);
+      return null;
+    }
+    if (a.tipo === 'morir') {
+      if (!puedeMorir(g)) return 'Todavía puedes seguir.';
+      perder(g, g.fase === 'defensa'
+        ? `${j.nombre} no pudo cubrirse: el ataque era ${g.ataque} y su mano cubría ${aguante(j.mano)}.`
+        : j.nombre + ' se quedó sin cartas.');
       return null;
     }
     if (a.tipo === 'pasar') {
@@ -210,7 +209,7 @@
     anotar(g, j.nombre + ' abandona el grupo.', 'malo');
     g.pases = 0;
     if (i < g.turno) g.turno--;
-    else if (i === g.turno) { g.turno %= g.jugadores.length; g.fase = 'ataque'; revisarAtaque(g); }
+    else if (i === g.turno) { g.turno %= g.jugadores.length; g.fase = 'ataque'; }
   }
 
   /* Lo que puede ver cada jugador: solo su propia mano. */
@@ -222,7 +221,7 @@
       mios: yo ? { exactos: yo.exactos, mascotas: yo.mascotas, golpe: yo.golpe } : null,
       turno: g.jugadores[g.turno].id, mazo: g.mazo.length, descarte: g.descarte.length,
       jefes: g.jefes, actual: g.actual, vida: g.vida, ataque: g.ataque, alientos: g.alientos, maxMano: g.maxMano,
-      fase: g.fase, puedePasar: puedePasar(g), resultado: g.resultado, motivo: g.motivo,
+      fase: g.fase, puedePasar: puedePasar(g), puedeMorir: puedeMorir(g), resultado: g.resultado, motivo: g.motivo,
       registro: g.registro, golpe: g.golpe
     };
   }
